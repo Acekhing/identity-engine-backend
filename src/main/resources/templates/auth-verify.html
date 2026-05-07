@@ -1,0 +1,449 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8"/>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+    <meta http-equiv="Cache-Control" content="no-store, no-cache, must-revalidate"/>
+    <meta http-equiv="Pragma" content="no-cache"/>
+    <title>IdentityEngine — Verify</title>
+    <style>
+        *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background: #f5f5f5;
+            min-height: 100vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        .card {
+            background: #fff;
+            border-radius: 16px;
+            box-shadow: 0 4px 24px rgba(0,0,0,0.08);
+            padding: 40px 32px;
+            width: 100%;
+            max-width: 400px;
+            text-align: center;
+        }
+        .logo {
+            font-size: 24px;
+            font-weight: 700;
+            color: #111;
+            margin-bottom: 8px;
+        }
+        .subtitle {
+            color: #666;
+            font-size: 14px;
+            margin-bottom: 32px;
+        }
+        .step { display: none; }
+        .step.active { display: block; }
+        h2 {
+            font-size: 18px;
+            font-weight: 600;
+            color: #111;
+            margin-bottom: 8px;
+        }
+        p.desc {
+            color: #888;
+            font-size: 13px;
+            margin-bottom: 24px;
+        }
+        .input-group { margin-bottom: 20px; text-align: left; }
+        label {
+            display: block;
+            font-size: 13px;
+            font-weight: 500;
+            color: #333;
+            margin-bottom: 6px;
+        }
+        input[type="tel"], input[type="text"] {
+            width: 100%;
+            padding: 12px 16px;
+            border: 1.5px solid #e0e0e0;
+            border-radius: 10px;
+            font-size: 16px;
+            outline: none;
+            transition: border-color 0.2s;
+        }
+        input:focus { border-color: #111; }
+        .otp-inputs {
+            display: flex;
+            gap: 8px;
+            justify-content: center;
+            margin-bottom: 20px;
+        }
+        .otp-inputs input {
+            width: 48px;
+            height: 56px;
+            text-align: center;
+            font-size: 22px;
+            font-weight: 600;
+            border: 1.5px solid #e0e0e0;
+            border-radius: 10px;
+            outline: none;
+            transition: border-color 0.2s;
+        }
+        .otp-inputs input:focus { border-color: #111; }
+        .btn {
+            width: 100%;
+            padding: 14px;
+            border: none;
+            border-radius: 10px;
+            font-size: 15px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+        .btn-primary {
+            background: #111;
+            color: #fff;
+        }
+        .btn-primary:hover { background: #333; }
+        .btn-primary:disabled {
+            background: #ccc;
+            cursor: not-allowed;
+        }
+        .btn-link {
+            background: none;
+            color: #666;
+            font-size: 13px;
+            margin-top: 12px;
+            text-decoration: underline;
+            cursor: pointer;
+            border: none;
+        }
+        .btn-link:hover { color: #111; }
+        .error {
+            color: #e53e3e;
+            font-size: 13px;
+            margin-top: 8px;
+            display: none;
+        }
+        .error.show { display: block; }
+        .spinner {
+            display: inline-block;
+            width: 16px;
+            height: 16px;
+            border: 2px solid #fff;
+            border-top-color: transparent;
+            border-radius: 50%;
+            animation: spin 0.6s linear infinite;
+            vertical-align: middle;
+            margin-right: 6px;
+        }
+        @keyframes spin { to { transform: rotate(360deg); } }
+        .phone-row { display: flex; gap: 8px; }
+        .phone-row .code-input { width: 80px; flex-shrink: 0; }
+        .phone-row .phone-input { flex: 1; }
+        .modal-overlay {
+            display: none;
+            position: fixed;
+            inset: 0;
+            background: rgba(0, 0, 0, 0.45);
+            align-items: center;
+            justify-content: center;
+            z-index: 1000;
+            padding: 16px;
+        }
+        .modal-overlay.show { display: flex; }
+        .modal-dialog {
+            background: #fff;
+            border-radius: 16px;
+            max-width: 400px;
+            width: 100%;
+            padding: 24px;
+            text-align: left;
+            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.15);
+        }
+        .modal-dialog h3 {
+            font-size: 17px;
+            font-weight: 600;
+            color: #111;
+            margin-bottom: 12px;
+        }
+        .modal-dialog p {
+            font-size: 14px;
+            color: #555;
+            line-height: 1.5;
+            margin-bottom: 20px;
+        }
+        .modal-dialog .btn-modal {
+            width: 100%;
+            padding: 12px;
+            border: none;
+            border-radius: 10px;
+            font-size: 15px;
+            font-weight: 600;
+            background: #111;
+            color: #fff;
+            cursor: pointer;
+        }
+        .modal-dialog .btn-modal:hover { background: #333; }
+    </style>
+</head>
+<body>
+<div class="card">
+    <div class="logo">IdentityEngine</div>
+    <div class="subtitle">Secure phone verification</div>
+
+    <!-- Step 1: Phone Number -->
+    <div id="step-phone" class="step active">
+        <h2>Enter your phone number</h2>
+        <p class="desc">We'll send you a verification code via SMS</p>
+        <div class="input-group">
+            <label for="country">Country</label>
+            <input type="text" id="country" placeholder="e.g. Ghana" value="Ghana"/>
+        </div>
+        <div class="input-group">
+            <label for="phone">Phone number</label>
+            <div class="phone-row">
+                <input type="text" id="countryCode" class="code-input" placeholder="+233" value="+233"/>
+                <input type="tel" id="phone" class="phone-input" placeholder="24 123 4567"/>
+            </div>
+        </div>
+        <button type="button" id="btn-send" class="btn btn-primary" onclick="submitPhone()">Send Code</button>
+        <div id="error-phone" class="error"></div>
+    </div>
+
+    <!-- Step 2: OTP Verification -->
+    <div id="step-otp" class="step">
+        <h2>Verify your code</h2>
+        <p class="desc">Enter the 6-digit code sent to <span id="display-phone"></span></p>
+        <div class="otp-inputs" id="otp-container">
+            <input type="text" maxlength="1" data-index="0" oninput="otpInput(this)" onkeydown="otpKeydown(event, this)"/>
+            <input type="text" maxlength="1" data-index="1" oninput="otpInput(this)" onkeydown="otpKeydown(event, this)"/>
+            <input type="text" maxlength="1" data-index="2" oninput="otpInput(this)" onkeydown="otpKeydown(event, this)"/>
+            <input type="text" maxlength="1" data-index="3" oninput="otpInput(this)" onkeydown="otpKeydown(event, this)"/>
+            <input type="text" maxlength="1" data-index="4" oninput="otpInput(this)" onkeydown="otpKeydown(event, this)"/>
+            <input type="text" maxlength="1" data-index="5" oninput="otpInput(this)" onkeydown="otpKeydown(event, this)"/>
+        </div>
+        <button type="button" id="btn-verify" class="btn btn-primary" onclick="verifyOtp()" disabled>Verify</button>
+        <div id="error-otp" class="error"></div>
+        <button type="button" class="btn-link" onclick="resendOtp()">Resend code</button>
+    </div>
+
+    <!-- Step 3: Success -->
+    <div id="step-success" class="step">
+        <h2 style="color: #38a169;">Verified!</h2>
+        <p class="desc">Redirecting you back to the app...</p>
+    </div>
+</div>
+
+<div id="modal-insufficient-balance" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="modal-insufficient-title">
+    <div class="modal-dialog">
+        <h3 id="modal-insufficient-title">Unable to continue</h3>
+        <p id="modal-insufficient-msg"></p>
+        <button type="button" class="btn-modal" onclick="closeInsufficientBalanceModal()">OK</button>
+    </div>
+</div>
+
+<script th:inline="javascript">
+    const sessionId = /*[[${sessionId}]]*/ '';
+    const apiBase = /*[[${apiBase}]]*/ '';
+    const clientRedirectUri = /*[[${redirectUri}]]*/ '';
+    const GENERIC_BLOCK_MSG = "Sorry, we couldn't proceed with your request. Try again in few minutes.";
+
+    function showInsufficientBalanceModal() {
+        document.getElementById('modal-insufficient-msg').textContent = GENERIC_BLOCK_MSG;
+        document.getElementById('modal-insufficient-balance').classList.add('show');
+    }
+    function closeInsufficientBalanceModal() {
+        document.getElementById('modal-insufficient-balance').classList.remove('show');
+    }
+
+    function showError(id, msg) {
+        const el = document.getElementById(id);
+        if (!el) return;
+        el.textContent = msg;
+        el.classList.add('show');
+    }
+    function clearError(id) {
+        const el = document.getElementById(id);
+        if (!el) return;
+        el.classList.remove('show');
+    }
+    function setLoading(btnId, loading) {
+        const btn = document.getElementById(btnId);
+        if (!btn) return;
+        if (loading) {
+            btn.disabled = true;
+            btn.dataset.originalText = btn.textContent;
+            btn.innerHTML = '<span class="spinner"></span> Loading...';
+        } else {
+            btn.disabled = false;
+            btn.textContent = btn.dataset.originalText || btn.textContent;
+        }
+    }
+
+    function stripSpaces(s) {
+        return String(s || '').replace(/\s/g, '').trim();
+    }
+
+    /**
+     * Ghana (+233): drop a single national trunk 0 after the country code.
+     * e.g. +2330244675897 → +233244675897 (matches Hubtel / backend normalization).
+     */
+    function normalizeGhanaInternationalPhone(full) {
+        const p = stripSpaces(full);
+        if (p.startsWith('+2330') && p.length > '+2330'.length) {
+            return '+233' + p.slice(5);
+        }
+        return p;
+    }
+
+    /** Sends user back to the integrating app when the auth session is no longer valid. */
+    function redirectToClientIfSessionExpired(message) {
+        if (!clientRedirectUri) return false;
+        const m = (message || '').toLowerCase();
+        if (m.includes('expired') || m.includes('auth session not found')) {
+            const sep = clientRedirectUri.includes('?') ? '&' : '?';
+            window.location.href = clientRedirectUri + sep + 'error=session_expired';
+            return true;
+        }
+        return false;
+    }
+
+    async function submitPhone() {
+        clearError('error-phone');
+        const phoneRaw = document.getElementById('phone').value;
+        const countryCodeRaw = document.getElementById('countryCode').value;
+        const country = document.getElementById('country').value.trim();
+
+        const phone = stripSpaces(phoneRaw);
+        const countryCode = stripSpaces(countryCodeRaw);
+
+        if (!phone || !countryCode || !country) {
+            showError('error-phone', 'Please fill in all fields');
+            return;
+        }
+
+        const fullPhone = normalizeGhanaInternationalPhone(countryCode + phone);
+
+        try {
+            setLoading('btn-send', true);
+            const res = await fetch(apiBase + '/api/auth/submit-phone', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ sessionId, phone: fullPhone, countryCode, country })
+            });
+            const data = await res.json();
+            if (res.ok) {
+                document.getElementById('display-phone').textContent = fullPhone;
+                document.getElementById('step-phone').classList.remove('active');
+                document.getElementById('step-otp').classList.add('active');
+                const mockOtp = data.data && data.data.mockOtp;
+                if (mockOtp) {
+                    fillOtpBoxes(mockOtp);
+                } else {
+                    document.querySelector('#otp-container input').focus();
+                }
+            } else {
+                if (res.status === 403 && data.errorCode === 'INSUFFICIENT_SMS_BALANCE') {
+                    showInsufficientBalanceModal();
+                } else if (redirectToClientIfSessionExpired(data.message)) {
+                    setLoading('btn-send', false);
+                    return;
+                } else {
+                    showError('error-phone', data.message || 'Failed to send OTP');
+                }
+            }
+        } catch (e) {
+            showError('error-phone', 'Network error — please try again');
+        }
+        setLoading('btn-send', false);
+    }
+
+    function otpInput(el) {
+        el.value = el.value.replace(/\D/g, '');
+        if (el.value && el.dataset.index < 5) {
+            el.nextElementSibling?.focus();
+        }
+        checkOtpComplete();
+    }
+    function otpKeydown(e, el) {
+        if (e.key === 'Backspace' && !el.value && el.dataset.index > 0) {
+            el.previousElementSibling?.focus();
+        }
+    }
+    function checkOtpComplete() {
+        const inputs = document.querySelectorAll('#otp-container input');
+        const otp = Array.from(inputs).map(i => i.value).join('');
+        document.getElementById('btn-verify').disabled = otp.length !== 6;
+    }
+
+    function fillOtpBoxes(code) {
+        if (!code || code.length !== 6 || !/^\d{6}$/.test(String(code))) return;
+        const inputs = document.querySelectorAll('#otp-container input');
+        String(code).split('').forEach((ch, i) => {
+            if (inputs[i]) inputs[i].value = ch;
+        });
+        checkOtpComplete();
+    }
+
+    async function verifyOtp() {
+        clearError('error-otp');
+        const inputs = document.querySelectorAll('#otp-container input');
+        const otp = Array.from(inputs).map(i => i.value).join('');
+
+        try {
+            setLoading('btn-verify', true);
+            const res = await fetch(apiBase + '/api/auth/verify', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ sessionId, otp })
+            });
+            const data = await res.json();
+            if (res.ok) {
+                document.getElementById('step-otp').classList.remove('active');
+                document.getElementById('step-success').classList.add('active');
+                const result = data.data;
+                setTimeout(() => {
+                    const sep = result.redirectUri.includes('?') ? '&' : '?';
+                    window.location.href = result.redirectUri + sep + 'code=' + result.authCode + '&state=' + result.state;
+                }, 1500);
+            } else {
+                if (redirectToClientIfSessionExpired(data.message)) {
+                    setLoading('btn-verify', false);
+                    return;
+                }
+                showError('error-otp', data.message || 'Invalid OTP');
+            }
+        } catch (e) {
+            showError('error-otp', 'Network error — please try again');
+        }
+        setLoading('btn-verify', false);
+    }
+
+    async function resendOtp() {
+        clearError('error-otp');
+        try {
+            const res = await fetch(apiBase + '/api/auth/resend', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ sessionId })
+            });
+            const data = await res.json();
+            if (res.ok) {
+                const mockOtp = data.data && data.data.mockOtp;
+                if (mockOtp) {
+                    fillOtpBoxes(mockOtp);
+                }
+                showError('error-otp', 'New code sent!');
+                document.getElementById('error-otp').style.color = '#38a169';
+            } else {
+                if (res.status === 403 && data.errorCode === 'INSUFFICIENT_SMS_BALANCE') {
+                    showInsufficientBalanceModal();
+                } else if (redirectToClientIfSessionExpired(data.message)) {
+                    return;
+                } else {
+                    showError('error-otp', data.message || 'Failed to resend');
+                }
+            }
+        } catch (e) {
+            showError('error-otp', 'Network error');
+        }
+    }
+</script>
+</body>
+</html>

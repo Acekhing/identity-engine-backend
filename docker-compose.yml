@@ -1,0 +1,95 @@
+# Identity Engine backend stack for VPS (Postgres + ZooKeeper/Kafka + API).
+# Frontends are deployed separately; this image does not bundle static UI assets.
+#
+# Usage (on the server, from this directory):
+#   cp .env.example .env   # optional: create and fill secrets / URLs
+#   docker compose up -d --build
+#
+# If the host already runs Postgres / Redis / Nginx / other Docker stacks:
+#   • docker-compose.vps-isolated.yml — standalone full stack; Postgres/Kafka not on host ports; API on loopback only
+#   • docker-compose.engine-only.yml — only the API container; set SPRING_* to existing Postgres/Kafka (see .env.example)
+#   • docker-compose.sidecar-existing-postgres.yml — attach Kafka+engine to an existing Compose backend network (school VPS pattern)
+#
+# Set in .env (recommended for production):
+#   APP_BASE_URL=https://api.yourdomain.com
+#   APP_CORS_ALLOWED_ORIGINS=https://your-dev-portal...,https://your-client-app...,https://your-admin...
+#   APP_JWT_SECRET=<openssl rand -base64 48 or similar>
+#
+name: id-engine
+
+services:
+  zookeeper:
+    image: confluentinc/cp-zookeeper:7.5.0
+    environment:
+      ZOOKEEPER_CLIENT_PORT: 2181
+      ZOOKEEPER_TICK_TIME: 2000
+    volumes:
+      - zookeeper_data:/var/lib/zookeeper/data
+      - zookeeper_logs:/var/lib/zookeeper/log
+
+  kafka:
+    image: confluentinc/cp-kafka:7.5.0
+    depends_on:
+      - zookeeper
+    ports:
+      - "9092:9092"
+    environment:
+      KAFKA_BROKER_ID: 1
+      KAFKA_ZOOKEEPER_CONNECT: zookeeper:2181
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+    volumes:
+      - kafka_data:/var/lib/kafka/data
+    healthcheck:
+      test: ["CMD-SHELL", "kafka-broker-api-versions --bootstrap-server localhost:9092 || exit 1"]
+      interval: 10s
+      timeout: 10s
+      retries: 12
+      start_period: 40s
+
+  postgres:
+    image: postgres:16-alpine
+    ports:
+      - "5432:5432"
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: postgres
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  engine:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    ports:
+      - "8080:8080"
+    environment:
+      SPRING_PROFILES_ACTIVE: docker
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/postgres
+      SPRING_DATASOURCE_USERNAME: postgres
+      SPRING_DATASOURCE_PASSWORD: postgres
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      APP_BASE_URL: ${APP_BASE_URL:-http://localhost:8080}
+      APP_CORS_ALLOWED_ORIGINS: ${APP_CORS_ALLOWED_ORIGINS:-http://localhost:8080}
+      APP_JWT_SECRET: ${APP_JWT_SECRET:-change-me-use-openssl-rand-base64-48-for-production-minimum-256-bits}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+
+volumes:
+  postgres_data:
+  kafka_data:
+  zookeeper_data:
+  zookeeper_logs:

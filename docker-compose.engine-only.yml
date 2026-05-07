@@ -1,0 +1,47 @@
+# Identity Engine API only — no Postgres/Kafka/ZooKeeper in this compose file.
+# Use when your VPS already runs those (or managed equivalents) and you must not disturb other stacks.
+#
+# Prerequisites:
+#   • Database: create a dedicated DB/user for Identity Engine (do not reuse another app's schema).
+#   • Kafka: reachable from this container (host.docker.internal, another compose network, or cloud broker).
+#
+# Run:
+#   docker compose -f docker-compose.engine-only.yml --env-file .env up -d --build
+#
+# Nginx on the same host: proxy_pass http://127.0.0.1:${ENGINE_HOST_PORT:-18080};
+# Nginx in Docker: attach this service to the same user-defined network as Nginx and proxy by container DNS.
+#
+name: id-engine
+
+services:
+  engine:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    # Bind loopback only — avoids stealing port 8080 from other apps; Nginx terminates TLS and proxies here.
+    ports:
+      - "127.0.0.1:${ENGINE_HOST_PORT:-18080}:8080"
+    environment:
+      SPRING_PROFILES_ACTIVE: docker
+      SPRING_DATASOURCE_URL: ${SPRING_DATASOURCE_URL}
+      SPRING_DATASOURCE_USERNAME: ${SPRING_DATASOURCE_USERNAME}
+      SPRING_DATASOURCE_PASSWORD: ${SPRING_DATASOURCE_PASSWORD}
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: ${SPRING_KAFKA_BOOTSTRAP_SERVERS}
+      APP_BASE_URL: ${APP_BASE_URL}
+      APP_CORS_ALLOWED_ORIGINS: ${APP_CORS_ALLOWED_ORIGINS}
+      APP_JWT_SECRET: ${APP_JWT_SECRET}
+    networks:
+      - engine_internal
+      # Uncomment after setting EXTERNAL_NETWORK_NAME to reach Postgres/Kafka containers by name:
+      # - shared_backend
+    # Linux: allow jdbc/kafka URLs using host.docker.internal pointing at the VPS host
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+networks:
+  engine_internal:
+    name: id-engine-engine-internal
+  # shared_backend:
+  #   external: true
+  #   name: ${EXTERNAL_NETWORK_NAME}

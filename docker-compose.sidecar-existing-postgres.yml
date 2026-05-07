@@ -1,0 +1,93 @@
+# Run Identity Engine beside an existing Docker stack that already provides Postgres on network `backend`.
+# Your school stack exposes Postgres only as 127.0.0.1:5433 — APIs inside the `backend` network still use Host=postgres;Port=5432.
+#
+# Prerequisites (one-time on existing Postgres):
+#   CREATE DATABASE identity_engine;
+#   GRANT ALL PRIVILEGES ON DATABASE identity_engine TO your_existing_db_user;
+#   (Use the same DB user vars as ${DB_USER} / ${DB_PASSWORD} below, or create a dedicated role.)
+#
+# Find network name: docker network ls | grep backend
+# Example (peters-backend on your VPS): BACKEND_NETWORK=peters-backend_backend
+#
+# Start:
+#   docker compose -f docker-compose.sidecar-existing-postgres.yml --env-file .env.identity up -d --build
+#
+# Then extend Nginx (see nginx.sidecar.example.conf) and reload Nginx on the school stack.
+#
+name: id-engine-sidecar
+
+services:
+  zookeeper:
+    image: confluentinc/cp-zookeeper:7.5.0
+    restart: unless-stopped
+    environment:
+      ZOOKEEPER_CLIENT_PORT: 2181
+      ZOOKEEPER_TICK_TIME: 2000
+    volumes:
+      - ie_zookeeper_data:/var/lib/zookeeper/data
+      - ie_zookeeper_logs:/var/lib/zookeeper/log
+    networks:
+      - ie_internal
+
+  kafka:
+    image: confluentinc/cp-kafka:7.5.0
+    restart: unless-stopped
+    depends_on:
+      - zookeeper
+    environment:
+      KAFKA_BROKER_ID: 1
+      KAFKA_ZOOKEEPER_CONNECT: zookeeper:2181
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+    volumes:
+      - ie_kafka_data:/var/lib/kafka/data
+    healthcheck:
+      test: ["CMD-SHELL", "kafka-broker-api-versions --bootstrap-server localhost:9092 || exit 1"]
+      interval: 10s
+      timeout: 10s
+      retries: 12
+      start_period: 40s
+    networks:
+      - ie_internal
+
+  identity-engine:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      kafka:
+        condition: service_healthy
+    # No host ports — Nginx (on the school `backend` network) reaches this container by DNS name.
+    expose:
+      - "8080"
+    environment:
+      SPRING_PROFILES_ACTIVE: docker
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${IDENTITY_ENGINE_DB:-identity_engine}
+      SPRING_DATASOURCE_USERNAME: ${DB_USER}
+      SPRING_DATASOURCE_PASSWORD: ${DB_PASSWORD}
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      APP_BASE_URL: ${APP_BASE_URL}
+      APP_CORS_ALLOWED_ORIGINS: ${APP_CORS_ALLOWED_ORIGINS}
+      APP_JWT_SECRET: ${APP_JWT_SECRET}
+    networks:
+      ie_internal:
+      school_backend:
+        aliases:
+          - identity-engine
+
+networks:
+  ie_internal:
+    driver: bridge
+  school_backend:
+    external: true
+    name: ${BACKEND_NETWORK}
+
+volumes:
+  ie_zookeeper_data:
+  ie_zookeeper_logs:
+  ie_kafka_data:
